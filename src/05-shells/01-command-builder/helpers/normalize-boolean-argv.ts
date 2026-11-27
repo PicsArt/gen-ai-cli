@@ -46,8 +46,8 @@ export function booleanFlagForms(flags: Record<string, unknown>): Map<string, st
   return forms;
 }
 
-function stripDashes(token: string): string {
-  return token.replace(/^--?/, '');
+function stripDashes(arg: string): string {
+  return arg.replace(/^--?/, '');
 }
 
 function valueBool(value: string): boolean | undefined {
@@ -66,31 +66,31 @@ export function normalizeBooleanFlagArgv(argv: string[], booleanForms: Map<strin
   const out: string[] = [];
 
   for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
+    const arg = argv[i];
 
     // Everything past `--` is args, not flags — leave it exactly as-is.
-    if (token === '--') {
+    if (arg === '--') {
       out.push(...argv.slice(i));
       break;
     }
 
-    if (token.startsWith('-') && token !== '-') {
+    if (arg.startsWith('-') && arg !== '-') {
       // `--flag=value` form.
-      const eq = token.indexOf('=');
+      const eq = arg.indexOf('=');
       if (eq !== -1) {
-        const canon = booleanForms.get(stripDashes(token.slice(0, eq)));
-        const bool = canon !== undefined ? valueBool(token.slice(eq + 1)) : undefined;
+        const canon = booleanForms.get(stripDashes(arg.slice(0, eq)));
+        const bool = canon !== undefined ? valueBool(arg.slice(eq + 1)) : undefined;
         if (canon !== undefined && bool !== undefined) {
           out.push(bool ? `--${canon}` : `--no-${canon}`);
           continue;
         }
-        out.push(token);
+        out.push(arg);
         continue;
       }
 
       // `--flag value` / `-c value` form — only consume the next token when
       // this flag is boolean AND that token is literally true/false.
-      const canon = booleanForms.get(stripDashes(token));
+      const canon = booleanForms.get(stripDashes(arg));
       if (canon !== undefined) {
         const next = argv[i + 1];
         const bool = next !== undefined ? valueBool(next) : undefined;
@@ -100,11 +100,11 @@ export function normalizeBooleanFlagArgv(argv: string[], booleanForms: Map<strin
           continue;
         }
       }
-      out.push(token);
+      out.push(arg);
       continue;
     }
 
-    out.push(token);
+    out.push(arg);
   }
 
   return out;

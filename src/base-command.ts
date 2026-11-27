@@ -26,14 +26,14 @@ export function argvRequestsJson(argv: readonly string[]): boolean {
   };
   let json = false;
   for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    if (token === '--') break;
-    if (token === '--json') {
+    const arg = argv[i];
+    if (arg === '--') break;
+    if (arg === '--json') {
       const next = asBool(argv[i + 1]);
       json = next ?? true;
       if (next !== undefined) i += 1;
-    } else if (token.startsWith('--json=')) {
-      json = asBool(token.slice('--json='.length)) ?? json;
+    } else if (arg.startsWith('--json=')) {
+      json = asBool(arg.slice('--json='.length)) ?? json;
     }
   }
   return json;

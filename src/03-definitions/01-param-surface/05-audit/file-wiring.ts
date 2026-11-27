@@ -104,10 +104,9 @@ export function findFileWiringGaps(catalog: Catalog, sources: ResolverSources): 
       continue;
     }
 
-    const needle = slotNeedle(mapping.filesKey);
-    const resolverMiss = !needle.test(sources.resolver);
-    const executeMiss = !needle.test(sources.execute);
-    const validateMiss = !needle.test(sources.validate);
+    const resolverMiss = !referencesSlot(sources.resolver, mapping.filesKey);
+    const executeMiss = !referencesSlot(sources.execute, mapping.filesKey);
+    const validateMiss = !referencesSlot(sources.validate, mapping.filesKey);
 
     if (resolverMiss || executeMiss || validateMiss) {
       gaps.push({
@@ -126,9 +125,15 @@ export function findFileWiringGaps(catalog: Catalog, sources: ResolverSources): 
 }
 
 /**
- * `files.<slot>` with an identifier boundary after the slot name, so a
- * wired `files.videos` never masquerades as the singular `files.video`.
+ * Whether `source` mentions `files.<slot>` with an identifier boundary after
+ * the slot name, so a wired `files.videos` never masquerades as the singular
+ * `files.video`. A plain string scan — the slot name comes from the catalog,
+ * so it is never compiled into a RegExp.
  */
-function slotNeedle(filesKey: string): RegExp {
-  return new RegExp(`files\\.${filesKey}(?![A-Za-z0-9_$])`);
+function referencesSlot(source: string, filesKey: string): boolean {
+  const needle = `files.${filesKey}`;
+  for (let at = source.indexOf(needle); at !== -1; at = source.indexOf(needle, at + 1)) {
+    if (!/[A-Za-z0-9_$]/.test(source.charAt(at + needle.length))) return true;
+  }
+  return false;
 }
