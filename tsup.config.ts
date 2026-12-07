@@ -11,7 +11,7 @@ const nodeBuiltins = [
 const externalDeps = [
   '@inquirer/checkbox', '@inquirer/confirm', '@inquirer/input',
   '@inquirer/search', '@inquirer/select',
-  '@oclif/core', 'chalk', 'cli-progress', 'ora', 'fflate',
+  '@oclif/core', 'chalk', 'cli-progress', 'ora',
 ];
 
 // Private (GitLab-registry) packages that are NOT publishable to public npm.

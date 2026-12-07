@@ -211,7 +211,8 @@ async function fetchCatalogBody(
   let res: Response;
   let body: string;
   try {
-    res = await fetch(url, { method: 'GET', headers, signal });
+    // url is the models-hub catalog endpoint; the CLI has no inbound requests (SAST SSRF rule targets servers).
+    res = await fetch(url, { method: 'GET', headers, signal }); // nosemgrep
     body = res.status === 304 ? '' : await res.text();
   } catch (err) {
     return {

@@ -4,7 +4,7 @@ description: |
   Generates AI images, videos, and audio via the gen-ai CLI (a Picsart API service).
   Covers single and batch generations, image operations (remove background, change
   background, enhance/upscale, vectorize), browsing models, checking pricing, Picsart
-  Drive upload/download, VEO video extension, payload validation, piping/scripting,
+  Drive upload/download, video extension, payload validation, piping/scripting,
   shell completions, and troubleshooting. Use when the user wants to generate an
   image, generate a video, create AI media, remove or change background, enhance or
   upscale an image, vectorize to SVG, browse available models, check gen-ai pricing,
@@ -199,7 +199,7 @@ gen-ai change-bg      # Replace background using a prompt
 gen-ai enhance        # Upscale or enhance an image
 gen-ai vectorize      # Convert a raster image to SVG
 gen-ai redo           # Re-run last generation (accepts generate flags as overrides)
-gen-ai extend         # Extend a VEO video by +7s (chainable with --times)
+gen-ai extend         # Extend a video with a catalog extend model (seedance, ltx, grok, minimax)
 ```
 
 ### Models, pricing & credits
@@ -439,23 +439,26 @@ echo '{"prompt":"test"}' | gen-ai validate --model <id>  # Validate via stdin
 gen-ai validate --model <id> --file payload.json         # Validate from a file
 ```
 
-## Extend (VEO video extension)
+## Extend (video extension)
 
-Extend a VEO video by +7 seconds per iteration. Chainable.
+Extend an existing video by a few seconds with any catalog extend model
+(`gen-ai models --input-type v2v` — ids containing `extend`, e.g.
+`seedance-2.5-video-extend`, `seedance-2.0-mini-video-extend`, `ltx-v2.3-extend`,
+`grok-extend-video`, `minimax-h3-max-extend`). Flags come from the chosen model's params.
 
 ```bash
-gen-ai extend --video ./clip.mp4 --ar 16:9                    # +7s extension
-gen-ai extend --video ./clip.mp4 --model <veo-id> --ar 16:9   # Specific VEO model
-gen-ai extend --video ./clip.mp4 --times 3 --ar 16:9          # Chain 3 extensions (+21s)
-gen-ai extend --video ./clip.mp4 --download ./output --open --ar 16:9  # Download + open result
+gen-ai extend --video ./clip.mp4                                              # interactive model pick
+gen-ai extend -m seedance-2.5-video-extend --video ./clip.mp4 -p "a sudden gust of wind" -s
+gen-ai extend -m ltx-v2.3-extend --video https://cdn.example/v.mp4 --download ./output --open -s
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--video` | (required) | Video file or URL to extend |
-| `--model, -m` | (latest VEO) | Must be a VEO model |
-| `--times` | 1 | Number of +7s extensions to chain |
-| `--ar, --aspect-ratio` | auto when possible | Pass explicitly for local files so extension does not depend on ffprobe |
+| `--model, -m` | (required with `-s`) | Any catalog extend model |
+| `-p, --prompt` | — | Continuation prompt (when the model accepts one) |
+
+To extend more than once, feed the result back in as `--video` (e.g. via `--json | jq -r .url`).
 
 ## Piping and scripting
 

@@ -133,7 +133,12 @@ export function findFileWiringGaps(catalog: Catalog, sources: ResolverSources): 
 function referencesSlot(source: string, filesKey: string): boolean {
   const needle = `files.${filesKey}`;
   for (let at = source.indexOf(needle); at !== -1; at = source.indexOf(needle, at + 1)) {
-    if (!/[A-Za-z0-9_$]/.test(source.charAt(at + needle.length))) return true;
+    if (!isIdentifierChar(source.charAt(at + needle.length))) return true;
   }
   return false;
+}
+
+/** ASCII identifier character (`A-Z a-z 0-9 _ $`); false for '' (end of source). */
+function isIdentifierChar(ch: string): boolean {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch === '_' || ch === '$';
 }

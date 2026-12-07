@@ -1,6 +1,6 @@
 {
   "name": "@picsart/gen-ai",
-  "version": "2.92.0",
+  "version": "2.93.1",
   "type": "module",
   "description": "Picsart AI CLI — generate images, video, and audio from the terminal",
   "license": "MIT",
@@ -34,10 +34,9 @@
     "@inquirer/search": "^4.1.6",
     "@inquirer/select": "^5.1.2",
     "@oclif/core": "^5.1.12",
-    "@picsart/ai-sdk": "7.31.0",
+    "@picsart/ai-sdk": "7.49.0",
     "chalk": "^5.0.0",
     "cli-progress": "^3.12.0",
-    "fflate": "^0.8.2",
     "ora": "^8.2.0"
   },
   "devDependencies": {
@@ -45,6 +44,7 @@
     "@types/cli-progress": "^3.11.6",
     "@vitest/coverage-v8": "^4.1.12",
     "dependency-cruiser": "^17.3.10",
+    "fflate": "file:./vendor/fflate-node-zlib",
     "tsup": "^8.5.1",
     "typescript": "~5.8.3",
     "vitest": "^4.1.12"
@@ -75,6 +75,7 @@
     "test:vitest:coverage": "vitest run --coverage",
     "test:wiring": "vitest run src/04-pipeline/all-models-wiring.test.ts",
     "audit:params": "node --experimental-strip-types --no-warnings scripts/audit-params.ts",
+    "audit:deps": "npm audit --audit-level=info && npm audit --audit-level=info --prefix docs-site",
     "catalog:snapshot": "node --experimental-strip-types --no-warnings scripts/refresh-catalog-snapshot.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src/ __tests__/",
@@ -93,9 +94,8 @@
   "homepage": "https://picsart.com/gen-ai-cli/",
   "overrides": {
     "undici": "^7.30.2",
-    "npm": "^10.9.11",
-    "node-fetch": "^2.7.0",
-    "micromatch": "$micromatch",
-    "traverse": "^0.6.12"
+    "esbuild": "^0.28.1",
+    "fflate": "$fflate",
+    "ws": "^8.23.0"
   }
 }

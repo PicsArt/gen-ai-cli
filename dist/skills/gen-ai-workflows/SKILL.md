@@ -163,7 +163,7 @@ gen-ai generate -m recraft-v4 -i hero.webp \
 gen-ai generate -m kling-motion-control-v3 -i hero.webp --duration 5 \
   --json --no-input | jq -r '.url' | xargs curl -L -o reel.mp4
 
-gen-ai extend --video reel.mp4 --times 2 --ar 16:9 --download ./extended
+gen-ai extend -m seedance-2.5-video-extend --video reel.mp4 -s --download ./extended
 
 # Replace <extended-video>.mp4 with the downloaded file name from ./extended.
 gen-ai video-audio -m kling-v2a --video ./extended/<extended-video>.mp4 \

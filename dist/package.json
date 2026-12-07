@@ -1,6 +1,6 @@
 {
   "name": "@picsart/gen-ai",
-  "version": "2.92.0",
+  "version": "2.93.1",
   "type": "module",
   "description": "Picsart AI CLI — generate images, video, and audio from the terminal",
   "license": "MIT",
@@ -28,7 +28,6 @@
     "@oclif/core": "^5.1.12",
     "chalk": "^5.0.0",
     "cli-progress": "^3.12.0",
-    "fflate": "^0.8.2",
     "ora": "^8.2.0"
   },
   "oclif": {
@@ -56,12 +55,5 @@
   "bugs": {
     "url": "https://github.com/PicsArt/gen-ai-cli/issues"
   },
-  "homepage": "https://picsart.com/gen-ai-cli/",
-  "overrides": {
-    "undici": "^7.30.2",
-    "npm": "^10.9.11",
-    "node-fetch": "^2.7.0",
-    "micromatch": "$micromatch",
-    "traverse": "^0.6.12"
-  }
+  "homepage": "https://picsart.com/gen-ai-cli/"
 }

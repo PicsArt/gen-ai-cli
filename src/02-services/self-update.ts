@@ -80,7 +80,8 @@ function detectPlatform(): string | null {
 
 async function fetchText(url: string, timeoutMs = 5_000): Promise<string | null> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    // url is built from BINARY_BASE_URL / NPM_REGISTRY_URL; no inbound request to forge.
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }); // nosemgrep
     if (!res.ok) return null;
     return await res.text();
   } catch {

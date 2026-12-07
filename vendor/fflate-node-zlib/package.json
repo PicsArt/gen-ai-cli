@@ -1,0 +1,10 @@
+{
+  "name": "fflate-node-zlib",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Drop-in for the fflate subset @picsart/ai-sdk uses (deflateSync/inflateSync), backed by node:zlib. Installed via package.json `overrides.fflate` so no third-party fflate ships in the CLI.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": { ".": "./index.js" },
+  "sideEffects": false
+}

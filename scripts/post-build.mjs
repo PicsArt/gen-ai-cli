@@ -51,6 +51,11 @@ pkg.oclif = {
 // root manifest with this stripped one (that is what broke main at v2.56.0).
 pkg.scripts = { postversion: 'node ../scripts/sync-version-to-root.mjs' };
 delete pkg.devDependencies;
+// `overrides` only apply to the root install of THIS repo — npm ignores them
+// for consumers — and `fflate: "$fflate"` references a devDependency the
+// published manifest no longer has, which would break any tree-building npm
+// command run inside dist/.
+delete pkg.overrides;
 
 // Drop private (GitLab-registry) packages from the published dependencies.
 // tsup's `noExternal` (tsup.config.ts → bundledPrivateDeps) inlines their code

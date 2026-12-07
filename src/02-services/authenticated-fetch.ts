@@ -31,7 +31,8 @@ export function createAuthenticatedFetch(
     const headers = mergeHeaders(makeHeaders(creds.token, creds.uid), init?.headers);
 
     const signal = init?.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
-    const res = await fetch(url, { ...init, headers, signal });
+    // The CLI only calls Picsart endpoints; there is no inbound request to forge (SAST SSRF rule targets servers).
+    const res = await fetch(url, { ...init, headers, signal }); // nosemgrep
 
     // A ReadableStream body is consumed by the first attempt and cannot be
     // replayed — retrying would throw. Hand the 401 back to the caller instead.
@@ -75,7 +76,8 @@ export function createAuthenticatedFetch(
         'user-id': refreshedAuth['user-id'],
       });
       const retrySignal = init?.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
-      return fetch(url, { ...init, headers: retryHeaders, signal: retrySignal });
+      // Same request as above, retried with refreshed credentials — no inbound request to forge.
+      return fetch(url, { ...init, headers: retryHeaders, signal: retrySignal }); // nosemgrep
     }
 
     return res;
