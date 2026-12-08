@@ -1,138 +1,131 @@
 /**
- * `--max-cost` guard — get a generation's credit cost before submitting and
- * abort if it exceeds the ceiling.
- *
- * Prefers the **exact** backend cost via `ai.getCredits()` (the same `/options`
- * call the web app uses for its cost preview — a read-only query, no
- * generation). Falls back to the catalog price-range **max** (scaled by
- * duration × count) when the exact value can't be fetched (offline, not logged
- * in, or unsupported model), so the guard still works and stays conservative.
+ * Pre-submission cost check. An explicit cap requires fixed backend quotes for
+ * every request; catalog rates and usage estimates cannot establish a total.
+ * This does not reserve a price or enforce a maximum debit on the server.
  */
-import {
-  type CreditRange,
-  type CreditRangeContext,
-  catalog,
-  Model,
-  type ModelDefinition,
-  type TypedModelId,
-} from '@picsart/ai-sdk';
+import type { ModelDefinition, OptionsResult, TypedModelId } from '@picsart/ai-sdk';
+import { AuthError } from '#infra/errors/auth.ts';
+import { NetworkError } from '#infra/errors/network.ts';
 import { UsageError } from '#infra/errors/usage.ts';
-import type { OutputManager } from '#infra/ui-core/output.ts';
-import { ensurePricingClient, getAiClient } from '#services/client.ts';
+import { getAiClient } from '#services/client.ts';
 
-/** Resolved cost for a model: the value, and whether it's the exact backend figure. */
-interface ResolvedCost {
-  value: number;
-  exact: boolean;
+type QuoteFn = (model: TypedModelId, p: Record<string, unknown>) => Promise<OptionsResult | null>;
+
+/** Login and connection failures are actionable — keep their own message and exit code. */
+function rethrowActionable(err: unknown): void {
+  if (err instanceof AuthError || err instanceof NetworkError) throw err;
 }
 
-/** Exact backend cost via `getCredits` (the `/options` query). Null if unavailable. */
-async function exactCost(modelId: string, params: Record<string, unknown>): Promise<number | null> {
+/**
+ * Build the SDK client once, up front. `getAiClient()` caches only after it
+ * resolves, so parallel callers would each start their own auth (and login) flow.
+ */
+async function quoteFn(): Promise<QuoteFn | null> {
   try {
     const ai = await getAiClient();
-    const getCredits = ai.getCredits as (model: TypedModelId, p: Record<string, unknown>) => Promise<number | null>;
-    const credits = await getCredits(modelId as TypedModelId, params);
-    return typeof credits === 'number' ? credits : null;
-  } catch {
-    return null; // not logged in / network / unsupported → fall back to catalog
+    return ai.options.bind(ai) as QuoteFn;
+  } catch (err) {
+    rethrowActionable(err);
+    return null;
   }
 }
 
-/** Exact cost if the backend returns it, otherwise the catalog estimate. Assumes pricing is loaded. */
-async function resolveCost(modelId: string, params: Record<string, unknown>): Promise<ResolvedCost | null> {
-  const exact = await exactCost(modelId, params);
-  if (exact != null) return { value: exact, exact: true };
-  const estimate = creditEstimateForModel(modelId, params);
-  return estimate == null ? null : { value: estimate, exact: false };
-}
-
-/**
- * Worst-case credit estimate from a range, scaling per-second pricing by
- * duration and multiplying by output count. Returns null when no range is
- * known (pricing unavailable for the model).
- */
-export function estimateMaxCredits(
-  range: CreditRange | null,
-  opts: { duration?: number; count?: number },
-): number | null {
-  if (!range) return null;
-  let max = range.max;
-  if (range.unit === 'second' && opts.duration && opts.duration > 0) {
-    max *= opts.duration;
+async function fixedCost(options: QuoteFn, modelId: string, params: Record<string, unknown>): Promise<number | null> {
+  try {
+    const quote = await options(modelId as TypedModelId, params);
+    if (!quote || quote.estimated === true || !Number.isFinite(quote.credits) || quote.credits < 0) return null;
+    return quote.credits;
+  } catch (err) {
+    rethrowActionable(err);
+    return null;
   }
-  const count = opts.count && opts.count > 0 ? opts.count : 1;
-  return Math.ceil(max * count);
+}
+
+/** A nonnegative decimal held exactly: value = digits / 10^scale. */
+interface Decimal {
+  digits: bigint;
+  scale: number;
+}
+
+/** Exact decimal value of a finite nonnegative number's shortest representation (handles `4e-7`). */
+function toDecimal(n: number): Decimal {
+  const [mantissa, exp = '0'] = n.toString().toLowerCase().split('e');
+  const [int, frac = ''] = mantissa.split('.');
+  const scale = frac.length - Number(exp);
+  const digits = BigInt(int + frac);
+  return scale >= 0 ? { digits, scale } : { digits: digits * 10n ** BigInt(-scale), scale: 0 };
+}
+
+function rescale(d: Decimal, scale: number): bigint {
+  return d.digits * 10n ** BigInt(scale - d.scale);
+}
+
+function formatDecimal({ digits, scale }: Decimal): string {
+  if (scale === 0) return digits.toString();
+  const s = digits.toString().padStart(scale + 1, '0');
+  const frac = s.slice(-scale).replace(/0+$/, '');
+  return frac ? `${s.slice(0, -scale)}.${frac}` : s.slice(0, -scale);
 }
 
 /**
- * Per-model worst-case estimate from `params` (resolution/audio/duration/count).
- * Assumes `catalog.pricing.load()` has already run. Null when pricing is unknown.
+ * Credits may be fractional. Sum and compare in exact decimal arithmetic —
+ * binary floats make 0.1 + 2.7 + 0.2 exceed 3, and fixed-scale rounding can
+ * hide tiny amounts over the cap.
  */
-export function creditEstimateForModel(modelId: string, params: Record<string, unknown>): number | null {
-  const ctx: CreditRangeContext = {};
-  if (typeof params.resolution === 'string') ctx.resolution = params.resolution;
-  if (typeof params.generateAudio === 'boolean') ctx.generateAudio = params.generateAudio;
-
-  const range = Model(modelId).getCreditsInfo(Object.keys(ctx).length ? ctx : undefined);
-  const duration = typeof params.duration === 'number' ? params.duration : undefined;
-  const count = typeof params.count === 'number' ? params.count : undefined;
-  return estimateMaxCredits(range, { duration, count });
+function exceedsCap(costs: number[], maxCost: number): { over: boolean; total: string } {
+  const parts = costs.map(toDecimal);
+  const cap = toDecimal(maxCost);
+  const scale = Math.max(cap.scale, ...parts.map((p) => p.scale));
+  const sum = parts.reduce((acc, p) => acc + rescale(p, scale), 0n);
+  return { over: sum > rescale(cap, scale), total: formatDecimal({ digits: sum, scale }) };
 }
 
-/**
- * Throws a `UsageError` when a single generation's cost exceeds `maxCost`.
- * Uses the exact backend cost when available, else the catalog estimate. No-op
- * (warns) when neither is available so the user isn't silently blocked.
- */
+function validateLimit(maxCost: number): void {
+  if (!Number.isFinite(maxCost) || maxCost < 0) {
+    throw new UsageError('--max-cost must be a finite nonnegative number of credits.');
+  }
+}
+
+function unavailable(modelNames: string): UsageError {
+  return new UsageError(
+    `Cannot enforce --max-cost: a fixed credit quote is unavailable for ${modelNames}. Nothing was submitted. ` +
+      'Retry when pricing is available or choose a model with fixed pricing.',
+  );
+}
+
+/** Reject unknown, usage-estimated, invalid or over-limit quotes before execution. */
 export async function enforceMaxCost(
   model: ModelDefinition,
   params: Record<string, unknown>,
   maxCost: number,
-  out: OutputManager,
 ): Promise<void> {
-  await ensurePricingClient();
-  await catalog.pricing.load();
-
-  const cost = await resolveCost(model.id, params);
-  if (!cost) {
-    out.warn(`Could not determine cost for ${model.name}; --max-cost not enforced for this run.`);
-    return;
-  }
-  if (cost.value > maxCost) {
-    const label = cost.exact ? `Cost ${cost.value}` : `Estimated cost ~${cost.value}`;
+  validateLimit(maxCost);
+  const options = await quoteFn();
+  const cost = options ? await fixedCost(options, model.id, params) : null;
+  if (cost == null) throw unavailable(model.name);
+  if (cost > maxCost) {
     throw new UsageError(
-      `${label} credits exceeds --max-cost ${maxCost} for ${model.name}. ` +
+      `Cost ${cost} credits exceeds --max-cost ${maxCost} for ${model.name}. ` +
         'Raise --max-cost or adjust params (resolution/duration/count) to proceed.',
     );
   }
 }
 
-/**
- * Throws when the TOTAL cost across multiple models exceeds `maxCost` — used by
- * `compare`, which runs one generation per model. Exact backend cost per model
- * when available, else catalog estimate. No-op (warns) if none are known.
- */
+/** Every comparison request must have a fixed quote; never compare a partial sum. */
 export async function enforceMaxCostForModels(
   models: ModelDefinition[],
   params: Record<string, unknown>,
   maxCost: number,
-  out: OutputManager,
 ): Promise<void> {
-  await ensurePricingClient();
-  await catalog.pricing.load();
-
-  const costs = await Promise.all(models.map((model) => resolveCost(model.id, params)));
-  const known = costs.filter((cost): cost is ResolvedCost => cost != null);
-  if (known.length === 0) {
-    out.warn('Could not determine cost for any of the models; --max-cost not enforced for this run.');
-    return;
-  }
-
-  const total = known.reduce((sum, cost) => sum + cost.value, 0);
-  if (total > maxCost) {
-    const label = known.every((cost) => cost.exact) ? `Total cost ${total}` : `Estimated total cost ~${total}`;
+  validateLimit(maxCost);
+  const options = await quoteFn();
+  const costs = options ? await Promise.all(models.map((model) => fixedCost(options, model.id, params))) : [];
+  const missing = models.filter((_, index) => costs[index] == null);
+  if (missing.length) throw unavailable(missing.map((model) => model.name).join(', '));
+  const { over, total } = exceedsCap(costs as number[], maxCost);
+  if (over) {
     throw new UsageError(
-      `${label} credits across ${models.length} models exceeds --max-cost ${maxCost}. ` +
+      `Total cost ${total} credits across ${models.length} models exceeds --max-cost ${maxCost}. ` +
         'Raise --max-cost or compare fewer models.',
     );
   }

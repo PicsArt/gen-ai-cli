@@ -17,26 +17,14 @@ import { executeAsyncModel } from './async.ts';
 import { executeSyncModel } from './sync.ts';
 import { executeTextModel } from './text.ts';
 
-export interface ExecutionOptions {
-  signal?: AbortSignal;
-  onProgress?: ProgressCallback;
-  pollIntervalMs?: number;
-  pollTimeoutMs?: number;
-}
-
-export async function execute(
-  inputs: ResolvedInputs,
-  _deps: ExecutionDeps,
-  options?: ExecutionOptions,
-): Promise<ExecutionResult> {
-  const ai = await getAiClient();
-
+/** Build the same SDK inputs for pricing and submission after file resolution. */
+export function buildGenerationParams(inputs: ResolvedInputs): GenerationContext & Record<string, unknown> {
   // inputs.files now contains URLs (resolver did the upload).
   // Kling-only file fields (staticMask, sceneImage, styleImage) ride through
   // as extra keys — the SDK reads them via ModelInput<'kling-*'> at the
   // per-model boundary, so they don't need to be on GenerationContext.
   const files = inputs.files;
-  const params: GenerationContext & Record<string, unknown> = {
+  return {
     prompt: '',
     ...(inputs.params as Partial<GenerationContext>),
     ...(files.images && files.images.length > 0 ? { imageUrls: files.images } : {}),
@@ -52,6 +40,23 @@ export async function execute(
     ...(files.styleImage ? { styleImage: files.styleImage } : {}),
     ...(files.styleReferences && files.styleReferences.length > 0 ? { styleReferenceUrls: files.styleReferences } : {}),
   };
+}
+
+export interface ExecutionOptions {
+  signal?: AbortSignal;
+  onProgress?: ProgressCallback;
+  pollIntervalMs?: number;
+  pollTimeoutMs?: number;
+}
+
+export async function execute(
+  inputs: ResolvedInputs,
+  _deps: ExecutionDeps,
+  options?: ExecutionOptions,
+): Promise<ExecutionResult> {
+  const ai = await getAiClient();
+
+  const params = buildGenerationParams(inputs);
 
   const model = inputs.model;
 

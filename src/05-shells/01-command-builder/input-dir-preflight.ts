@@ -71,6 +71,7 @@ export async function handleInputDir(flow: FlowSpec, flags: Record<string, unkno
       multi: flags.multi === true,
       batch: flags.batch === true,
       type: flags.type as 'image' | 'video' | 'audio' | undefined,
+      maxCost: typeof flags['max-cost'] === 'number' ? flags['max-cost'] : undefined,
       maxFiles: typeof flags['max-files'] === 'number' ? (flags['max-files'] as number) : 30,
       concurrency: typeof flags.concurrency === 'number' ? (flags.concurrency as number) : 3,
       dryRun: flags['dry-run'] === true,

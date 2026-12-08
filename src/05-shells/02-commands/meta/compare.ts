@@ -64,7 +64,7 @@ export default class Compare extends BaseCommand {
     concurrency: Flags.integer({ char: 'c', description: 'Max parallel generations', default: 3 }),
     download: Flags.string({ description: 'Download each result into this directory (named by model id)' }),
     'max-cost': Flags.integer({
-      description: 'Abort if the estimated TOTAL cost across all models exceeds this many credits',
+      description: 'Require fixed quotes with a TOTAL cost no higher than this many credits',
     }),
   };
 
@@ -79,7 +79,7 @@ export default class Compare extends BaseCommand {
 
     // Cost ceiling across all models (each model is one real generation).
     if (typeof flags['max-cost'] === 'number') {
-      await enforceMaxCostForModels(models, { prompt: flags.prompt }, flags['max-cost'], this.out);
+      await enforceMaxCostForModels(models, { prompt: flags.prompt }, flags['max-cost']);
     }
 
     // One batch job per model — same prompt, varying model.

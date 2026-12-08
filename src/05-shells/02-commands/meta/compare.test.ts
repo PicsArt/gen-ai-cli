@@ -1,6 +1,6 @@
 /**
  * Spec for the compare command's pure helpers (model parsing + resolution).
- * The run path itself is auth-bound and exercised via real CLI smoke.
+ * Command-level cost gating is covered in compare-cost.test.ts with external I/O mocked.
  */
 
 import { describe, expect, it } from 'vitest';

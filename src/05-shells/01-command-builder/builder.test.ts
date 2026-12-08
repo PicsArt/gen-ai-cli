@@ -11,7 +11,7 @@ import type { ModelDefinition } from '@picsart/ai-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import type { FlowSpec } from '#flows';
 import type { CliDeps } from '#root/deps.ts';
-import type { ExecutionResult } from '#root/types.ts';
+import type { ExecutionResult, ResolvedInputs } from '#root/types.ts';
 
 /* ── module mocks ────────────────────────────────────────────── */
 
@@ -19,6 +19,10 @@ const resolveInputsMock = vi.hoisted(() => vi.fn());
 const executeMock = vi.hoisted(() => vi.fn());
 const handleOutputMock = vi.hoisted(() => vi.fn());
 const getAuthenticatedFetchMock = vi.hoisted(() => vi.fn());
+const optionsMock = vi.hoisted(() => vi.fn());
+const generateMock = vi.hoisted(() => vi.fn());
+const submitMock = vi.hoisted(() => vi.fn());
+const generateTextMock = vi.hoisted(() => vi.fn());
 const buildDriveContextMock = vi.hoisted(() => vi.fn());
 const buildOutputConfigMock = vi.hoisted(() => vi.fn());
 const handleCreditsErrorMock = vi.hoisted(() => vi.fn());
@@ -39,9 +43,23 @@ const trackGenerationStartedMock = vi.hoisted(() => vi.fn());
 
 vi.mock('./input-dir-preflight.ts', () => ({ handleInputDir: handleInputDirMock }));
 vi.mock('#pipeline/02-resolve/resolve.ts', () => ({ resolveInputs: resolveInputsMock }));
-vi.mock('#pipeline/03-execution/execute.ts', () => ({ execute: executeMock }));
+vi.mock('#pipeline/03-execution/execute.ts', async () => ({
+  ...(await vi.importActual<typeof import('#pipeline/03-execution/execute.ts')>('#pipeline/03-execution/execute.ts')),
+  execute: executeMock,
+}));
 vi.mock('#pipeline/04-output/handle.ts', () => ({ handleOutput: handleOutputMock }));
-vi.mock('#services/client.ts', () => ({ getAuthenticatedFetch: getAuthenticatedFetchMock }));
+vi.mock('#services/client.ts', () => ({
+  getAuthenticatedFetch: getAuthenticatedFetchMock,
+  getAiClient: async () => ({
+    options: optionsMock,
+    generate: generateMock,
+    submit: submitMock,
+    generateText: generateTextMock,
+    subscribe: async function* () {
+      yield { type: 'generation.completed', result: { url: 'https://x/result', items: [] } };
+    },
+  }),
+}));
 vi.mock('#services/constants.ts', () => ({
   getApiUrl: () => 'https://api.test',
   getUploadUrl: () => 'https://upload.test',
@@ -110,6 +128,10 @@ const driveOutputConfig = {
 const noDriveOutputConfig = { ...driveOutputConfig, driveSave: false };
 
 function resetAll() {
+  optionsMock.mockReset().mockResolvedValue(null);
+  generateMock.mockReset().mockResolvedValue({ url: 'https://x/result', results: [] });
+  submitMock.mockReset().mockResolvedValue('task-id');
+  generateTextMock.mockReset().mockResolvedValue({ text: 'result' });
   resolveInputsMock.mockReset();
   executeMock.mockReset();
   handleOutputMock.mockReset();
@@ -134,6 +156,121 @@ function resetAll() {
 /* ──────────────────────────────────────────────────────────── */
 /*  Happy path                                                  */
 /* ──────────────────────────────────────────────────────────── */
+
+describe('runOperation — explicit cost limit', () => {
+  it('does not execute when a fixed quote cannot be obtained', async () => {
+    resetAll();
+    resolveInputsMock.mockResolvedValue(inputs);
+    await expect(runOperation(flow(), { 'max-cost': 5 }, deps())).rejects.toThrow('Cannot enforce --max-cost');
+    expect(executeMock).not.toHaveBeenCalled();
+    expect(getAuthenticatedFetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'sync',
+    'async',
+    'text',
+  ] as const)('quotes the exact SDK submission inputs for %s execution', async (route) => {
+    resetAll();
+    buildOutputConfigMock.mockReturnValue(noDriveOutputConfig);
+    const resolved: ResolvedInputs = {
+      model: { ...model, mode: route === 'text' ? 'text' : 'image', syncExecute: route === 'sync' } as ModelDefinition,
+      params: {
+        prompt: 'test',
+        duration: 8,
+        count: 2,
+        imageUrls: ['stale-image'],
+        mask: 'stale-mask',
+        custom: { quality: 'high' },
+      },
+      files: {
+        images: ['https://x/image'],
+        startFrame: 'https://x/start',
+        endFrame: 'https://x/end',
+        video: 'https://x/video',
+        audio: 'https://x/audio',
+        videos: ['https://x/video-ref'],
+        audios: ['https://x/audio-ref'],
+        staticMask: 'https://x/static-mask',
+        mask: 'https://x/mask',
+        sceneImage: 'https://x/scene',
+        styleImage: 'https://x/style',
+        styleReferences: ['https://x/style-ref'],
+      },
+    };
+    const before = structuredClone(resolved);
+    resolveInputsMock.mockResolvedValue(resolved);
+    optionsMock.mockResolvedValue({ credits: 5, estimated: false });
+    const actual = await vi.importActual<typeof import('#pipeline/03-execution/execute.ts')>(
+      '#pipeline/03-execution/execute.ts',
+    );
+    executeMock.mockImplementation(actual.execute);
+
+    await runOperation(flow(), { 'max-cost': 5 }, deps());
+
+    const expected = {
+      prompt: 'test',
+      duration: 8,
+      count: 2,
+      custom: { quality: 'high' },
+      imageUrls: ['https://x/image'],
+      startFrame: 'https://x/start',
+      endFrame: 'https://x/end',
+      videoUrl: 'https://x/video',
+      audioUrl: 'https://x/audio',
+      videoUrls: ['https://x/video-ref'],
+      audioUrls: ['https://x/audio-ref'],
+      staticMask: 'https://x/static-mask',
+      mask: 'https://x/mask',
+      sceneImage: 'https://x/scene',
+      styleImage: 'https://x/style',
+      styleReferenceUrls: ['https://x/style-ref'],
+    };
+    expect(optionsMock).toHaveBeenCalledExactlyOnceWith(model.id, expected);
+    const submission = route === 'text' ? generateTextMock : route === 'sync' ? generateMock : submitMock;
+    expect(submission).toHaveBeenCalledOnce();
+    expect(submission.mock.calls[0].slice(0, 2)).toEqual(optionsMock.mock.calls[0]);
+    expect(optionsMock.mock.invocationCallOrder[0]).toBeLessThan(submission.mock.invocationCallOrder[0]);
+    expect(resolved).toEqual(before);
+  });
+
+  it('preserves existing media params with empty file slots and defaults a missing prompt in both requests', async () => {
+    resetAll();
+    buildOutputConfigMock.mockReturnValue(noDriveOutputConfig);
+    const resolved = {
+      model: { ...model, mode: 'image', syncExecute: true } as ModelDefinition,
+      params: { imageUrls: ['https://x/existing'], videoUrl: 'https://x/video', width: 1024, height: 768 },
+      files: { images: [], videos: [], audios: [], styleReferences: [] },
+    };
+    resolveInputsMock.mockResolvedValue(resolved);
+    optionsMock.mockResolvedValue({ credits: 0 });
+    const actual = await vi.importActual<typeof import('#pipeline/03-execution/execute.ts')>(
+      '#pipeline/03-execution/execute.ts',
+    );
+    executeMock.mockImplementation(actual.execute);
+    await runOperation(flow(), { 'max-cost': 0 }, deps());
+    expect(optionsMock).toHaveBeenCalledExactlyOnceWith(model.id, { prompt: '', ...resolved.params });
+    expect(generateMock.mock.calls[0]).toEqual(optionsMock.mock.calls[0]);
+  });
+
+  it('blocks execution when resolved media makes the quote exceed the cap', async () => {
+    resetAll();
+    resolveInputsMock.mockResolvedValue({ ...inputs, files: { video: 'https://x/video' } });
+    optionsMock.mockImplementation(async (_model, params) => ({ credits: params.videoUrl ? 10 : 1 }));
+    await expect(runOperation(flow(), { 'max-cost': 5 }, deps())).rejects.toThrow('Cost 10 credits exceeds');
+    expect(executeMock).not.toHaveBeenCalled();
+    expect(getAuthenticatedFetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not request pricing when no limit was provided', async () => {
+    resetAll();
+    resolveInputsMock.mockResolvedValue(inputs);
+    executeMock.mockResolvedValue(completedResult);
+    await runOperation(flow(), {}, deps());
+    expect(optionsMock).not.toHaveBeenCalled();
+    expect(executeMock).toHaveBeenCalledOnce();
+  });
+});
 
 describe('runOperation — happy path', () => {
   it('runs the full pipeline and succeeds the spinner', async () => {

@@ -46,7 +46,7 @@ const universal: StaticFlagSet = {
       'Polling timeout for async jobs (e.g. "30m", "1h", "90s", or bare minutes "45"). Defaults: 30m for video/audio, 10m otherwise.',
   }),
   'max-cost': Flags.integer({
-    description: 'Abort before submitting if the estimated cost exceeds this many credits',
+    description: 'Require a fixed quote no higher than this many credits before submitting',
   }),
 };
 

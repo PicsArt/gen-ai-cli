@@ -122,6 +122,15 @@ time without evicting each other.
 
 All operations follow the same pipeline: parse flags → resolve inputs (interactive or scripted) → execute → handle output (display, download, save to Drive, write history).
 
+`--max-cost N` checks the backend's fixed credit quote before submission using the
+same resolved parameters and uploaded media URLs as the generation request. It
+rejects unavailable, invalid, or usage-estimated quotes, and `compare` requires a
+quote for every model before checking the total. Catalog ranges are not spending
+limits. The check does not reserve the quoted price or impose a server-side debit
+cap. Directory batches (including batch mode chosen interactively) reject
+`--max-cost` before submitting any jobs; run individual capped operations instead.
+Multi-input mode preserves the cap. Commands without `--max-cost` retain their normal behavior.
+
 ### Models
 
 | Command | What it does |

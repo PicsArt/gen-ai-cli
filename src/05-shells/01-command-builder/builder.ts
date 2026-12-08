@@ -37,7 +37,7 @@ import { ExitCode } from '#infra/errors/index.ts';
 import { createSpinner } from '#infra/ui-core/progress.ts';
 import { getCatalog } from '#param-surface';
 import { resolveInputs } from '#pipeline/02-resolve/resolve.ts';
-import { execute } from '#pipeline/03-execution/execute.ts';
+import { buildGenerationParams, execute } from '#pipeline/03-execution/execute.ts';
 import { parseDuration } from '#pipeline/03-execution/parse-duration.ts';
 import { handleOutput } from '#pipeline/04-output/handle.ts';
 import { BaseCommand } from '#root/base-command.ts';
@@ -99,9 +99,9 @@ export async function runOperation(flow: FlowSpec, flags: Record<string, unknown
     if (!resolved) return;
     inputs = resolved;
 
-    // Cost ceiling: abort before submitting if the estimate exceeds --max-cost.
+    // Require a fixed quote within the requested pre-submission limit.
     if (typeof flags['max-cost'] === 'number') {
-      await enforceMaxCost(resolved.model, resolved.params, flags['max-cost'], deps.out);
+      await enforceMaxCost(resolved.model, buildGenerationParams(resolved), flags['max-cost']);
     }
 
     const { authenticatedFetch, creds } = await getAuthenticatedFetch(deps.out);

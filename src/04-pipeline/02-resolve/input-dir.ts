@@ -27,6 +27,7 @@ interface InputDirFlags {
   batch: boolean;
   type?: 'image' | 'video' | 'audio';
   maxFiles: number;
+  maxCost?: number;
   concurrency: number;
   dryRun: boolean;
   silent: boolean;
@@ -123,6 +124,15 @@ export async function planInputDir(flags: InputDirFlags, model: ModelDefinition)
     if (flags.dryRun) generateArgs.push('--dry-run');
     if (flags.silent) generateArgs.push('--silent');
     return { kind: 'multi-generate', generateArgs };
+  }
+
+  // Batch execution bypasses the operation quote check. Until it can quote
+  // every job before submission, never silently discard an explicit cap.
+  if (flags.maxCost !== undefined) {
+    throw new UsageError(
+      '--max-cost is not supported for directory batches. Nothing was submitted. ' +
+        'Run individual operations with --max-cost instead.',
+    );
   }
 
   const manifest = {
