@@ -1,6 +1,6 @@
 {
   "name": "@picsart/gen-ai",
-  "version": "2.94.0",
+  "version": "2.95.0",
   "type": "module",
   "description": "Picsart AI CLI — generate images, video, and audio from the terminal",
   "license": "MIT",
@@ -34,7 +34,7 @@
     "@inquirer/search": "^4.1.6",
     "@inquirer/select": "^5.1.2",
     "@oclif/core": "^5.1.12",
-    "@picsart/ai-sdk": "7.49.0",
+    "@picsart/ai-sdk": "7.57.0",
     "chalk": "^5.0.0",
     "cli-progress": "^3.12.0",
     "ora": "^8.2.0"
