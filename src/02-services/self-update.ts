@@ -2,7 +2,7 @@
  * Self-update service — detects install mode (compiled binary / npm)
  * and routes to the matching updater.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -287,6 +287,70 @@ function runNpm(args: string[], opts: { timeout?: number; stdio?: 'inherit' } = 
   }) as string;
 }
 
+const NPM_INSTALL_TIMEOUT_MS = 120_000;
+
+/** How much of npm's stderr is kept to diagnose a failed install. */
+const STDERR_TAIL_CHARS = 64 * 1024;
+
+/**
+ * Kill a spawned npm and everything under it. On Windows the direct child is
+ * the cmd.exe shell, and killing only that leaves npm itself running, so the
+ * whole tree is taken down with taskkill.
+ */
+function killProcessTree(child: ChildProcess): void {
+  if (process.platform === 'win32' && child.pid !== undefined) {
+    // Absolute path: a bare `taskkill` can resolve to an executable in the
+    // current working directory, which would run project-supplied code.
+    const taskkill = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
+    spawn(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).unref();
+    return;
+  }
+  child.kill();
+}
+
+interface NpmInstallOutcome {
+  ok: boolean;
+  timedOut: boolean;
+  stderrTail: string;
+}
+
+/**
+ * Run an npm install with its stderr streamed to the terminal as it arrives,
+ * so warnings show on success too, while keeping only the tail to choose a
+ * failure hint from. Streaming (not a sync call with a piped stderr) also
+ * means verbose output cannot hit a buffer limit and abort a valid install.
+ *
+ * The timeout settles the promise itself rather than waiting for `close`: a
+ * surviving descendant can hold the stderr pipe open long after the deadline.
+ */
+function runNpmInstall(args: string[], timeoutMs: number): Promise<NpmInstallOutcome> {
+  return new Promise((resolve) => {
+    let stderrTail = '';
+    let settled = false;
+    const child = spawn('npm', args, {
+      stdio: ['inherit', 'inherit', 'pipe'],
+      shell: process.platform === 'win32',
+    });
+    const finish = (ok: boolean, timedOut = false): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok, timedOut, stderrTail });
+    };
+    const timer = setTimeout(() => {
+      killProcessTree(child);
+      child.stderr?.destroy();
+      finish(false, true);
+    }, timeoutMs);
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      process.stderr.write(chunk);
+      stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_TAIL_CHARS);
+    });
+    child.on('error', () => finish(false));
+    child.on('close', (code) => finish(code === 0));
+  });
+}
+
 function canWriteGlobalDir(): boolean {
   try {
     const prefix = runNpm(['prefix', '-g']).trim();
@@ -312,6 +376,22 @@ function elevatedInstallHint(): string {
   return process.platform === 'win32'
     ? 'Run from an elevated (Administrator) prompt: npm install -g @picsart/gen-ai@latest'
     : 'Try: sudo npm install -g @picsart/gen-ai@latest';
+}
+
+/**
+ * Hint for a failed `npm install -g`, chosen from npm's stderr. A sudo
+ * suggestion is only right for a permission error: on a registry auth error
+ * (a stale token for the @picsart scope in .npmrc) it cannot help.
+ */
+function installFailureHint(stderr: string): string {
+  if (/\bE401\b|\bE403\b|unable to authenticate/i.test(stderr)) {
+    return (
+      'npm could not authenticate to the registry your .npmrc sets for the @picsart scope: renew that token, ' +
+      'or install from public npm: npm install -g @picsart/gen-ai@latest --@picsart:registry=https://registry.npmjs.org/'
+    );
+  }
+  if (/\bEACCES\b|\bEPERM\b/.test(stderr)) return elevatedInstallHint();
+  return 'See the npm output above.';
 }
 
 async function performNpmUpdate(currentVersion: string, force: boolean): Promise<UpdateResult> {
@@ -343,17 +423,15 @@ async function performNpmUpdate(currentVersion: string, force: boolean): Promise
     };
   }
 
-  try {
-    runNpm(['install', '-g', '@picsart/gen-ai@latest'], {
-      stdio: 'inherit',
-      timeout: 120_000,
-    });
-  } catch {
+  const install = await runNpmInstall(['install', '-g', '@picsart/gen-ai@latest'], NPM_INSTALL_TIMEOUT_MS);
+  if (!install.ok) {
     return {
       updated: false,
       oldVersion: currentVersion,
       newVersion: latestVersion,
-      message: `npm install failed. ${elevatedInstallHint()}`,
+      message: install.timedOut
+        ? `npm install timed out after ${NPM_INSTALL_TIMEOUT_MS / 1000}s. Check your network connection and try again.`
+        : `npm install failed. ${installFailureHint(install.stderrTail)}`,
     };
   }
 
@@ -387,8 +465,7 @@ export async function performUpdate(opts?: {
   const force = opts?.force ?? false;
 
   // Dev clone: there is no install to update — `npm install -g` would create
-  // or overwrite a GLOBAL install the developer isn't running (CLI_VERSION is
-  // 0.0.0-dev here, so the "already up to date" exit never fires either).
+  // or overwrite a GLOBAL install the developer isn't running.
   // The auto-update path already suppresses this; the explicit `gen-ai update`
   // command must refuse too.
   if (opts?.fromSource ?? isRunningFromSource()) {

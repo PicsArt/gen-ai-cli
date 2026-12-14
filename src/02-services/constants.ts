@@ -1,11 +1,50 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getDataDir } from '#infra/utils/data-dir.ts';
 
 export const API_URL = 'https://api.picsart.com';
 export const UPLOAD_URL = 'https://upload.picsart.com';
 
-/** CLI version — read from package.json at runtime. */
-export const CLI_VERSION = process.env.PICSART_CLI_VERSION ?? '0.0.0-dev';
+const DEV_VERSION = '0.0.0-dev';
+
+/**
+ * Resolve the running CLI's version. The compiled binary injects
+ * PICSART_CLI_VERSION at build time; the npm package and a dev clone do not,
+ * so read it from package.json: the workspace root (bumped by
+ * semantic-release) if there is one, else the nearest package.json. Stop at
+ * any node_modules boundary so an installed copy never inherits the
+ * consumer's workspace version.
+ */
+function resolveCliVersion(): string {
+  if (process.env.PICSART_CLI_VERSION) return process.env.PICSART_CLI_VERSION;
+  try {
+    let dir = path.dirname(fileURLToPath(import.meta.url));
+    let nearestVersion: string | undefined;
+    for (let i = 0; i < 6; i++) {
+      if (path.basename(dir) === 'node_modules') break;
+      try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8')) as {
+          version?: string;
+          workspaces?: unknown;
+        };
+        if (pkg.workspaces && pkg.version) return pkg.version;
+        if (!nearestVersion && pkg.version) nearestVersion = pkg.version;
+      } catch {
+        /* no package.json at this level — keep walking */
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+    return nearestVersion ?? DEV_VERSION;
+  } catch {
+    return DEV_VERSION;
+  }
+}
+
+/** CLI version — the build-time value, else package.json, else `0.0.0-dev`. */
+export const CLI_VERSION = resolveCliVersion();
 
 /* ── OAuth2 (pa-authorization-server) ────────────────────────── */
 export const OAUTH_REDIRECT_PORT = 5161;

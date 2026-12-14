@@ -6,42 +6,7 @@ import { printUpdateNotice, startUpdateCheck } from './02-services/update-check.
 
 const args = process.argv.slice(2);
 
-// In dev mode, CLI_VERSION is '0.0.0-dev'. Walk up looking for the workspace
-// root package.json (bumped by semantic-release); fall back to the nearest
-// package.json. Stop at any node_modules boundary so installed copies don't
-// inherit the consumer's workspace version.
 let version = CLI_VERSION;
-if (version === '0.0.0-dev') {
-  try {
-    const { readFileSync } = await import('node:fs');
-    const { fileURLToPath } = await import('node:url');
-    const { dirname, join } = await import('node:path');
-    let dir = dirname(fileURLToPath(import.meta.url));
-    let nearestVersion: string | undefined;
-    for (let i = 0; i < 6; i++) {
-      if (dir.endsWith(`${'/'}node_modules`) || dir.endsWith(`\\node_modules`)) break;
-      try {
-        const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as {
-          version?: string;
-          workspaces?: unknown;
-        };
-        if (pkg.workspaces && pkg.version) {
-          version = pkg.version;
-          break;
-        }
-        if (!nearestVersion && pkg.version) nearestVersion = pkg.version;
-      } catch {
-        /* no package.json at this level — keep walking */
-      }
-      const parent = dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-    if (version === '0.0.0-dev' && nearestVersion) version = nearestVersion;
-  } catch {
-    /* use fallback */
-  }
-}
 
 // Allow tests to override the version via env var so the update notice can be exercised.
 if (process.env.GEN_AI_VERSION) version = process.env.GEN_AI_VERSION;

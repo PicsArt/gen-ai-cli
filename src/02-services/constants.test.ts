@@ -2,8 +2,9 @@
  * Spec for the constants service. These tests define what the contract
  * should be; deviations from the implementation get flagged here.
  */
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   API_URL,
   CLI_VERSION,
@@ -299,5 +300,38 @@ describe('getDeviceAuthUrl / getDeviceClientId', () => {
     process.env.GEN_AI_DEVICE_CLIENT_ID = 'custom-cli';
     expect(getDeviceAuthUrl()).toBe('https://auth.example-dev.test/api');
     expect(getDeviceClientId()).toBe('custom-cli');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────── */
+/*  CLI_VERSION resolution                                                 */
+/* ─────────────────────────────────────────────────────────────────────── */
+
+// Regression: only the binary build injects PICSART_CLI_VERSION, so the npm
+// package reported `0.0.0-dev` from `gen-ai version` and `gen-ai update`, and
+// the updater never took its "already up to date" exit.
+describe('CLI_VERSION resolution', () => {
+  const pkgVersion = (
+    JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf-8')) as { version: string }
+  ).version;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('falls back to package.json when no build-time version is injected', async () => {
+    vi.stubEnv('PICSART_CLI_VERSION', '');
+    vi.resetModules();
+    const fresh = await import('./constants.ts');
+    expect(fresh.CLI_VERSION).toBe(pkgVersion);
+    expect(fresh.CLI_VERSION).not.toBe('0.0.0-dev');
+  });
+
+  it('prefers the build-time version', async () => {
+    vi.stubEnv('PICSART_CLI_VERSION', '9.9.9');
+    vi.resetModules();
+    const fresh = await import('./constants.ts');
+    expect(fresh.CLI_VERSION).toBe('9.9.9');
   });
 });
